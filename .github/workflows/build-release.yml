@@ -1,0 +1,159 @@
+name: Build patched rclone release
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Exact upstream rclone release tag, e.g. v1.76.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: portkey-${{ inputs.upstream_tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: amd64 }
+          - { os: linux, arch: arm64 }
+          - { os: darwin, arch: amd64 }
+          - { os: darwin, arch: arm64 }
+          - { os: windows, arch: amd64 }
+          - { os: windows, arch: arm64 }
+    steps:
+      - name: Check out PortKey automation
+        uses: actions/checkout@v4
+      - name: Check out exact upstream release source
+        uses: actions/checkout@v4
+        with:
+          repository: rclone/rclone
+          ref: ${{ inputs.upstream_tag }}
+          path: upstream
+          persist-credentials: false
+      - name: Install Go required by this upstream release
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: upstream/go.mod
+          cache: false
+      - name: Test patcher
+        if: ${{ matrix.os == 'linux' && matrix.arch == 'amd64' }}
+        run: python3 -m unittest discover -s tests -v
+      - name: Apply strict patch to upstream release source
+        run: |
+          python3 scripts/patch_auth_port.py upstream/lib/oauthutil/oauthutil.go
+          cd upstream
+          gofmt -w lib/oauthutil/oauthutil.go
+      - name: Compile-check OAuth package tests
+        if: ${{ matrix.os == 'linux' && matrix.arch == 'amd64' }}
+        working-directory: upstream
+        run: go test ./lib/oauthutil -run '^$'
+      - name: Build and package
+        shell: bash
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          [[ "$UPSTREAM_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.]+)?$ ]] || { echo 'Invalid upstream tag'; exit 1; }
+          mkdir -p dist upstream/out
+          binary=rclone
+          if [[ "$GOOS" == windows ]]; then binary=rclone.exe; fi
+          (cd upstream && go build -trimpath -ldflags="-s -w -X github.com/rclone/rclone/fs.Version=${UPSTREAM_TAG}-portkey.1" -o "out/$binary" .)
+          cp upstream/COPYING upstream/out/COPYING
+          base="rclone-portkey-${UPSTREAM_TAG}-${GOOS}-${GOARCH}"
+          if [[ "$GOOS" == windows ]]; then
+            (cd upstream/out && zip -q "${GITHUB_WORKSPACE}/dist/${base}.zip" "$binary" COPYING)
+          else
+            tar -czf "dist/${base}.tar.gz" -C upstream/out "$binary" COPYING
+          fi
+          if [[ "$GOOS" == linux && "$GOARCH" == amd64 ]]; then
+            upstream/out/rclone help flags | grep -F -- '--auth-port'
+            upstream/out/rclone version | grep -F -- "${UPSTREAM_TAG}-portkey.1"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portkey-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: portkey-*
+          path: dist
+          merge-multiple: true
+      - name: Publish independent patched release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS
+          target_tag="${UPSTREAM_TAG}-portkey.1"
+          if gh release view "$target_tag" -R "$REPOSITORY" >/dev/null 2>&1; then
+            echo "$target_tag already exists; skipping release"
+            exit 0
+          fi
+          cat > RELEASE_NOTES.md <<EOF
+          Unofficial rclone PortKey build of upstream ${UPSTREAM_TAG}.
+
+          Source: https://github.com/rclone/rclone/releases/tag/${UPSTREAM_TAG}
+          Modification: adds --auth-port PORT (default: 53682; environment: RCLONE_AUTH_PORT).
+
+          IMPORTANT: Non-default OAuth ports require a compatible redirect URI registered
+          with the cloud provider, often through your own OAuth client credentials.
+          Some providers using https://oauth.rclone.org/ are not supported by this
+          loopback-port override. This is not an official rclone release.
+
+          Checksums are included as SHA256SUMS. Do not use upstream rclone selfupdate
+          to update this patched distribution; it can replace it with official rclone.
+          EOF
+          release_args=()
+          upstream_prerelease="$(gh api "repos/rclone/rclone/releases/tags/${UPSTREAM_TAG}" --jq '.prerelease')"
+          if [[ "$upstream_prerelease" == "true" ]]; then release_args+=(--prerelease); fi
+          gh release create "$target_tag" ./*.{tar.gz,zip} SHA256SUMS \
+            --repo "$REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "PortKey ${UPSTREAM_TAG}" \
+            --notes-file RELEASE_NOTES.md \
+            "${release_args[@]}"
+
+  report-failure:
+    needs: build
+    if: ${{ always() && needs.build.result == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open a tracked patch/build failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="PortKey build failed: ${UPSTREAM_TAG}"
+          if gh issue list -R "$REPOSITORY" --state open --limit 1000 --json title \
+              --jq '.[].title' | grep -Fxq "$title"; then
+            echo 'A matching open issue already exists'
+            exit 0
+          fi
+          body=$(printf 'Build or patch failed for https://github.com/rclone/rclone/releases/tag/%s.\n\nReview workflow logs: https://github.com/%s/actions/runs/%s\n\nAfter fixing the patch, close this issue to allow rediscovery or manually dispatch the build.\n' "$UPSTREAM_TAG" "$REPOSITORY" "$GITHUB_RUN_ID")
+          gh issue create -R "$REPOSITORY" --title "$title" --body "$body"
