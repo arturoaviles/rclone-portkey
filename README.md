@@ -69,9 +69,9 @@ For example, if your provider requires literal URI registration, it might be
 - Release assets are **unofficial** and not signed by rclone's maintainers.
 - The smoke test verifies flag registration, but integration tests with your
   actual OAuth provider are essential.
-- Builds that fail automatically open a GitHub Issue and are skipped on later
+- Builds or release publications that fail automatically open a GitHub Issue and are skipped on later
   discovery runs until that issue is closed, preventing an unsupported tag
-  from repeatedly consuming the build queue.
+  from repeatedly consuming the build queue. Incomplete releases are retried after the issue is closed; uploads are repaired before a draft is published.
 - These simple cross-compiled binaries do not include all optional features
   and installer formats in official rclone releases (notably OS-specific
   `cmount` builds). Review the official build tags if you need mount parity.

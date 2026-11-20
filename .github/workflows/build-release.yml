@@ -108,10 +108,6 @@ jobs:
           cd dist
           sha256sum * > SHA256SUMS
           target_tag="${UPSTREAM_TAG}-portkey.1"
-          if gh release view "$target_tag" -R "$REPOSITORY" >/dev/null 2>&1; then
-            echo "$target_tag already exists; skipping release"
-            exit 0
-          fi
           cat > RELEASE_NOTES.md <<EOF
           Unofficial rclone PortKey build of upstream ${UPSTREAM_TAG}.
 
@@ -129,19 +125,26 @@ jobs:
           release_args=()
           upstream_prerelease="$(gh api "repos/rclone/rclone/releases/tags/${UPSTREAM_TAG}" --jq '.prerelease')"
           if [[ "$upstream_prerelease" == "true" ]]; then release_args+=(--prerelease); fi
-          gh release create "$target_tag" ./*.{tar.gz,zip} SHA256SUMS \
-            --repo "$REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "PortKey ${UPSTREAM_TAG}" \
-            --notes-file RELEASE_NOTES.md \
-            "${release_args[@]}"
+          # Create a draft first so a failed upload is never advertised as complete.
+          # A retry repairs missing or incomplete assets, including on older releases.
+          if ! gh release view "$target_tag" -R "$REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$target_tag" --draft \
+              --repo "$REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "PortKey ${UPSTREAM_TAG}" \
+              --notes-file RELEASE_NOTES.md \
+              "${release_args[@]}"
+          fi
+          gh release upload "$target_tag" ./*.{tar.gz,zip} SHA256SUMS \
+            --repo "$REPOSITORY" --clobber
+          gh release edit "$target_tag" --repo "$REPOSITORY" --draft=false
 
   report-failure:
-    needs: build
-    if: ${{ always() && needs.build.result == 'failure' }}
+    needs: [build, publish]
+    if: ${{ always() && (needs.build.result == 'failure' || needs.publish.result == 'failure') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Open a tracked patch/build failure issue
+      - name: Open a tracked patch/build/publish failure issue
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -155,5 +158,5 @@ jobs:
             echo 'A matching open issue already exists'
             exit 0
           fi
-          body=$(printf 'Build or patch failed for https://github.com/rclone/rclone/releases/tag/%s.\n\nReview workflow logs: https://github.com/%s/actions/runs/%s\n\nAfter fixing the patch, close this issue to allow rediscovery or manually dispatch the build.\n' "$UPSTREAM_TAG" "$REPOSITORY" "$GITHUB_RUN_ID")
+          body=$(printf 'Build, patch, or publishing failed for https://github.com/rclone/rclone/releases/tag/%s.\n\nReview workflow logs: https://github.com/%s/actions/runs/%s\n\nAfter fixing the patch, close this issue to allow rediscovery or manually dispatch the build.\n' "$UPSTREAM_TAG" "$REPOSITORY" "$GITHUB_RUN_ID")
           gh issue create -R "$REPOSITORY" --title "$title" --body "$body"

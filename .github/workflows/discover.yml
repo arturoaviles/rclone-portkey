@@ -37,6 +37,20 @@ jobs:
           # operator fixes the patch and closes the issue for a retry.
           failed_tags="$(gh issue list -R "$REPOSITORY" --state open --limit 1000 \
             --json title --jq '.[] | select(.title | startswith("PortKey build failed: ")) | .title | ltrimstr("PortKey build failed: ")')"
+          # Fetch both lists before processing so API failures fail the workflow.
+          upstream_releases="$(mktemp)"
+          complete_releases="$(mktemp)"
+          trap 'rm -f "$upstream_releases" "$complete_releases"' EXIT
+          gh api --paginate 'repos/rclone/rclone/releases?per_page=100' \
+            --jq '.[] | select(.draft == false) | .tag_name' > "$upstream_releases"
+          gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '
+            .[] | select(.draft == false) |
+            . as $release | ($release.tag_name | sub("-portkey\\.1$"; "")) as $tag |
+            ["linux-amd64.tar.gz", "linux-arm64.tar.gz", "darwin-amd64.tar.gz", "darwin-arm64.tar.gz", "windows-amd64.zip", "windows-arm64.zip"] as $platforms |
+            [ $release.assets[].name ] as $assets |
+            (($assets | index("SHA256SUMS")) != null and
+              all($platforms[]; . as $platform | ($assets | index("rclone-portkey-" + $tag + "-" + $platform)) != null)) as $complete |
+            select($complete) | $release.tag_name' > "$complete_releases"
           # GitHub's release API returns newest releases first. Include published prereleases; exclude drafts.
           # Paginates the complete upstream release list for historical backfill.
           while IFS= read -r upstream_tag; do
@@ -46,7 +60,7 @@ jobs:
               continue
             fi
             target_tag="${upstream_tag}-portkey.1"
-            if gh release view "$target_tag" -R "$REPOSITORY" >/dev/null 2>&1; then
+            if grep -Fxq -- "$target_tag" "$complete_releases"; then
               continue
             fi
             echo "Queuing $upstream_tag -> $target_tag"
@@ -55,6 +69,5 @@ jobs:
             if (( count >= MAX_DISPATCH )); then
               break
             fi
-          done < <(gh api --paginate 'repos/rclone/rclone/releases?per_page=100' \
-            --jq '.[] | select(.draft == false) | .tag_name')
+          done < "$upstream_releases"
           echo "Queued $count release build(s)"
