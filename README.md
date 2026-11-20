@@ -41,6 +41,54 @@ and secret). The patch only rewrites known loopback redirect URLs (`127.0.0.1`,
 6. Re-enable scheduled workflows if GitHub automatically disables them after
    prolonged repository inactivity.
 
+## Installation
+
+### Homebrew (macOS and Linux)
+
+The repository is also a Homebrew tap. Since its name does not start with
+`homebrew-`, provide its URL when adding it. Trusting the tap allows Homebrew
+to run its formula code with your user privileges; review the repository first.
+
+```bash
+brew tap arturoaviles/rclone-portkey https://github.com/arturoaviles/rclone-portkey
+brew trust --tap arturoaviles/rclone-portkey
+brew install arturoaviles/rclone-portkey/rclone-portkey
+rclone version
+rclone help flags | grep -- --auth-port
+```
+
+Alternatively, trust only this formula with
+`brew trust --formula arturoaviles/rclone-portkey/rclone-portkey`. Homebrew 6
+and later require explicit trust; older versions may not have `brew trust`.
+The formula installs the command as `rclone` and conflicts with Homebrew's
+standard `rclone` formula. Uninstall or unlink that formula before installing.
+To update later, run `brew update && brew upgrade rclone-portkey`. The formula
+tracks the newest stable PortKey release; prereleases are available as direct
+downloads.
+
+### Download an archive
+
+1. Open [the releases page](https://github.com/arturoaviles/rclone-portkey/releases)
+   and select the archive for your OS and CPU: `amd64` for Intel/AMD 64-bit,
+   or `arm64` for Apple silicon and other 64-bit ARM systems. Download its
+   `SHA256SUMS` file too.
+2. Verify the archive against its entry in `SHA256SUMS`, for example:
+
+   ```bash
+   # macOS
+   shasum -a 256 rclone-portkey-*.tar.gz
+   # Linux
+   sha256sum rclone-portkey-*.tar.gz
+   # Windows PowerShell
+   Get-FileHash .\rclone-portkey-*.zip -Algorithm SHA256
+   ```
+
+   Compare the result with the matching filename in `SHA256SUMS`.
+3. Extract the archive. Put `rclone` (or `rclone.exe` on Windows) in a directory
+   on your `PATH`, then run `rclone version` and `rclone help flags` to verify it.
+   For example, on macOS or Linux, extract with `tar -xzf ARCHIVE.tar.gz`, then
+   copy `rclone` to a directory on your `PATH` such as `~/.local/bin`.
+
 ## Usage
 
 ```bash
@@ -82,6 +130,6 @@ Source: https://github.com/rclone/rclone
 
 - Add real OAuth integration tests per supported provider.
 - Sign/checksum artifacts and produce SLSA attestations.
-- Add retry/backoff for transient CI failures and a manual reprocess command.
+- Add retry/backoff for transient CI failures.
 - Add version-specific patch adapters for pre-v1.76 releases and test on at
   least one release in each version range.

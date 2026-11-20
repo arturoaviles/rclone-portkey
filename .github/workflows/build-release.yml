@@ -139,12 +139,56 @@ jobs:
             --repo "$REPOSITORY" --clobber
           gh release edit "$target_tag" --repo "$REPOSITORY" --draft=false
 
+  update-homebrew:
+    needs: publish
+    runs-on: ubuntu-latest
+    concurrency:
+      group: update-homebrew-formula
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Update formula to the newest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Select by version so historical backfills cannot downgrade the formula.
+          gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > release-tags.txt
+          tag="$(python3 -c '
+          import re, sys
+          versions = []
+          for line in sys.stdin:
+              tag = line.strip()
+              match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)-portkey\.(\d+)", tag)
+              if match:
+                  versions.append((tuple(map(int, match.groups())), tag))
+          if not versions:
+              sys.exit("No stable PortKey release found")
+          print(max(versions)[1])
+          ' < release-tags.txt)"
+          gh release download "$tag" --repo "$REPOSITORY" --pattern SHA256SUMS --output /tmp/portkey-SHA256SUMS
+          python3 scripts/update_homebrew.py "$tag" /tmp/portkey-SHA256SUMS "$REPOSITORY"
+          if git diff --quiet -- Formula/rclone-portkey.rb; then
+            echo "Homebrew formula is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/rclone-portkey.rb
+          git commit -m "Update Homebrew formula for $tag"
+          git push origin "HEAD:$DEFAULT_BRANCH"
+
   report-failure:
-    needs: [build, publish]
-    if: ${{ always() && (needs.build.result == 'failure' || needs.publish.result == 'failure') }}
+    needs: [build, publish, update-homebrew]
+    if: ${{ always() && (needs.build.result == 'failure' || needs.publish.result == 'failure' || needs.update-homebrew.result == 'failure') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Open a tracked patch/build/publish failure issue
+      - name: Open a tracked release automation failure issue
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -158,5 +202,5 @@ jobs:
             echo 'A matching open issue already exists'
             exit 0
           fi
-          body=$(printf 'Build, patch, or publishing failed for https://github.com/rclone/rclone/releases/tag/%s.\n\nReview workflow logs: https://github.com/%s/actions/runs/%s\n\nAfter fixing the patch, close this issue to allow rediscovery or manually dispatch the build.\n' "$UPSTREAM_TAG" "$REPOSITORY" "$GITHUB_RUN_ID")
+          body=$(printf 'Build, patch, publishing, or Homebrew formula update failed for https://github.com/rclone/rclone/releases/tag/%s.\n\nReview workflow logs: https://github.com/%s/actions/runs/%s\n\nAfter fixing the problem, close this issue and manually dispatch the build to retry all steps.\n' "$UPSTREAM_TAG" "$REPOSITORY" "$GITHUB_RUN_ID")
           gh issue create -R "$REPOSITORY" --title "$title" --body "$body"
