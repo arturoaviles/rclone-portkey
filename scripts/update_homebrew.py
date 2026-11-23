@@ -36,18 +36,17 @@ class RclonePortkey < Formula
   homepage "https://github.com/{repo}"
   version "{match.group(1)}-portkey.{match.group(2)}"
   license "MIT"
-
-  conflicts_with "rclone", because: "both install an rclone executable"
+  revision 1
 
 {chr(10).join(blocks)}
 
   def install
-    bin.install "rclone"
+    bin.install "rclone" => "rclone-portkey"
   end
 
   test do
-    assert_match "{tag}", shell_output("#{{bin}}/rclone version")
-    assert_match "--auth-port", shell_output("#{{bin}}/rclone help flags")
+    assert_match "{tag}", shell_output("#{{bin}}/rclone-portkey version")
+    assert_match "--auth-port", shell_output("#{{bin}}/rclone-portkey help flags")
   end
 end
 '''

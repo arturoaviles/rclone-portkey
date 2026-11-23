@@ -4,8 +4,7 @@ class RclonePortkey < Formula
   homepage "https://github.com/arturoaviles/rclone-portkey"
   version "1.76.0-portkey.1"
   license "MIT"
-
-  conflicts_with "rclone", because: "both install an rclone executable"
+  revision 1
 
   on_macos do
     on_arm do
@@ -29,11 +28,11 @@ class RclonePortkey < Formula
   end
 
   def install
-    bin.install "rclone"
+    bin.install "rclone" => "rclone-portkey"
   end
 
   test do
-    assert_match "v1.76.0-portkey.1", shell_output("#{bin}/rclone version")
-    assert_match "--auth-port", shell_output("#{bin}/rclone help flags")
+    assert_match "v1.76.0-portkey.1", shell_output("#{bin}/rclone-portkey version")
+    assert_match "--auth-port", shell_output("#{bin}/rclone-portkey help flags")
   end
 end

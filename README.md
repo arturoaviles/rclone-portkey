@@ -53,15 +53,15 @@ to run its formula code with your user privileges; review the repository first.
 brew tap arturoaviles/rclone-portkey https://github.com/arturoaviles/rclone-portkey
 brew trust --tap arturoaviles/rclone-portkey
 brew install arturoaviles/rclone-portkey/rclone-portkey
-rclone version
-rclone help flags | grep -- --auth-port
+rclone-portkey version
+rclone-portkey help flags | grep -- --auth-port
 ```
 
 Alternatively, trust only this formula with
 `brew trust --formula arturoaviles/rclone-portkey/rclone-portkey`. Homebrew 6
 and later require explicit trust; older versions may not have `brew trust`.
-The formula installs the command as `rclone` and conflicts with Homebrew's
-standard `rclone` formula. Uninstall or unlink that formula before installing.
+The formula installs the patched command as `rclone-portkey`, so it can coexist
+with the standard `rclone` formula. Use `rclone-portkey` to run this build.
 To update later, run `brew update && brew upgrade rclone-portkey`. The formula
 tracks the newest stable PortKey release; prereleases are available as direct
 downloads.
@@ -92,11 +92,14 @@ downloads.
 ## Usage
 
 ```bash
-rclone config --auth-port 41817
-rclone authorize drive --auth-port 41817
+rclone-portkey config --auth-port 41817
+rclone-portkey authorize drive --auth-port 41817
 # Also supported by rclone's global flag mechanism:
-RCLONE_AUTH_PORT=41817 rclone config
+RCLONE_AUTH_PORT=41817 rclone-portkey config
 ```
+
+These examples use the Homebrew executable name. Direct release archives contain
+`rclone` (or `rclone.exe` on Windows); use that name if you installed an archive.
 
 Make sure your provider's OAuth client can use the corresponding redirect URI.
 For example, if your provider requires literal URI registration, it might be
