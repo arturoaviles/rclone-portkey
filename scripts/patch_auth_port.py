@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Patch a checked-out rclone release to support --auth-port.
 
-Intentionally fail on upstream layout changes. Verified source layout: rclone v1.76.0.
+Intentionally fail on upstream layout changes. Verified source layouts: rclone
+v1.69.1 through v1.76.0.
 This patch does not make upstream OAuth client registrations accept new ports.
 """
 from pathlib import Path
+import re
 import sys
 
 
@@ -13,6 +15,32 @@ def replace_once(source: str, old: str, new: str, label: str) -> str:
     if count != 1:
         raise RuntimeError(f"{label}: expected one occurrence, found {count}; review upstream changes")
     return source.replace(old, new, 1)
+
+
+def config_setup_error_return(source: str, anchor: str, error: str) -> str:
+    """Return values for an early error return that match configSetup's results.
+
+    rclone v1.76.0 returns (code string, pkceVerifier string, err error), while
+    v1.69.1 through v1.75.x return (string, error).
+    """
+    label = "OAuth listener port validation"
+    count = source.count(anchor)
+    if count != 1:
+        raise RuntimeError(f"{label}: expected one occurrence, found {count}; review upstream changes")
+    start = source.rfind("\nfunc ", 0, source.index(anchor))
+    match = re.match(r"\nfunc configSetup\([^\n]*\) \(([^()\n]*)\) \{\n", source[start:])
+    if start < 0 or match is None:
+        raise RuntimeError(f"{label}: configSetup result list not found; review upstream changes")
+    zero_values = {"string": '""', "error": error}
+    values = []
+    for result in match.group(1).split(","):
+        result_type = result.split()[-1]
+        if result_type not in zero_values:
+            raise RuntimeError(f"{label}: unsupported configSetup result {result.strip()!r}; review upstream changes")
+        values.append(zero_values[result_type])
+    if values.count(error) != 1 or values[-1] != error:
+        raise RuntimeError(f"{label}: configSetup must end with one error result; review upstream changes")
+    return ", ".join(values)
 
 
 def main() -> None:
@@ -75,14 +103,18 @@ func portkeyRedirectURL(original string) string {
         'fs.Logf(nil, "Make sure your Redirect URL is set to %q in your custom config.\\n", portkeyRedirectURL(oauthConfig.RedirectURL))',
         "custom OAuth redirect hint",
     )
+    listener_anchor = '\tauthorizeNoAutoBrowserValue, ok := m.Get(config.ConfigAuthNoBrowser)'
+    port_error = 'fmt.Errorf("invalid --auth-port %d: expected 1..65535", *authPort)'
+    # The configSetup result list differs between upstream releases.
+    port_error_return = config_setup_error_return(content, listener_anchor, port_error)
     content = replace_once(
         content,
-        '\tauthorizeNoAutoBrowserValue, ok := m.Get(config.ConfigAuthNoBrowser)',
+        listener_anchor,
         '\tif *authPort < 1 || *authPort > 65535 {\n'
-        '\t\treturn "", "", fmt.Errorf("invalid --auth-port %d: expected 1..65535", *authPort)\n'
+        f'\t\treturn {port_error_return}\n'
         '\t}\n'
         '\tauthBindAddress := net.JoinHostPort("127.0.0.1", strconv.Itoa(*authPort))\n'
-        '\tauthorizeNoAutoBrowserValue, ok := m.Get(config.ConfigAuthNoBrowser)',
+        + listener_anchor,
         "OAuth listener address and port validation",
     )
     content = replace_once(
