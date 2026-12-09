@@ -2,28 +2,28 @@
 class RclonePortkey < Formula
   desc "Unofficial rclone build with a configurable OAuth callback port"
   homepage "https://github.com/arturoaviles/rclone-portkey"
-  version "1.76.0-portkey.1"
+  version "1.76.1-portkey.1"
   license "MIT"
   revision 1
 
   on_macos do
     on_arm do
-      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.0-portkey.1/rclone-portkey-v1.76.0-darwin-arm64.tar.gz"
-      sha256 "ccdbbca2d5f7627bb1c4afb0bc7d7d6184552416d9052c5180e9bb23817f1ed5"
+      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.1-portkey.1/rclone-portkey-v1.76.1-darwin-arm64.tar.gz"
+      sha256 "d8183b2ce8fdb29d67fffc2484d3198be8f6f6615d55b372494368ded91073d2"
     end
     on_intel do
-      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.0-portkey.1/rclone-portkey-v1.76.0-darwin-amd64.tar.gz"
-      sha256 "4881ee5ea32191d4c18bfe47e08f8d633e29923b79ed1f13a4dc7db3b31313f5"
+      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.1-portkey.1/rclone-portkey-v1.76.1-darwin-amd64.tar.gz"
+      sha256 "fa1c393e30d55a57598250daabba83f56629461efdd4d14c94955627b30e056a"
     end
   end
   on_linux do
     on_arm do
-      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.0-portkey.1/rclone-portkey-v1.76.0-linux-arm64.tar.gz"
-      sha256 "900e12c16c26e1a62725acc48c94f81a1ef907525e3533eb48878debac16091a"
+      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.1-portkey.1/rclone-portkey-v1.76.1-linux-arm64.tar.gz"
+      sha256 "72f39bc0cffe0eae690fefd8c009e69e21a153864d2f43f461d7b7d0eb67f93b"
     end
     on_intel do
-      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.0-portkey.1/rclone-portkey-v1.76.0-linux-amd64.tar.gz"
-      sha256 "0f796998877315fc498e3a63d056b88639bfb905b72c734c215bb5f75d01581e"
+      url "https://github.com/arturoaviles/rclone-portkey/releases/download/v1.76.1-portkey.1/rclone-portkey-v1.76.1-linux-amd64.tar.gz"
+      sha256 "bd9d52becfec524747ee3ddfdb8706a0619116254eee82bb173ba839de7b7710"
     end
   end
 
@@ -32,7 +32,7 @@ class RclonePortkey < Formula
   end
 
   test do
-    assert_match "v1.76.0-portkey.1", shell_output("#{bin}/rclone-portkey version")
+    assert_match "v1.76.1-portkey.1", shell_output("#{bin}/rclone-portkey version")
     assert_match "--auth-port", shell_output("#{bin}/rclone-portkey help flags")
   end
 end
